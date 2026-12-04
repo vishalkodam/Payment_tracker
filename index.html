@@ -33,6 +33,19 @@ button:focus-visible,input:focus-visible,select:focus-visible,.item:focus-visibl
 .tot{text-align:right}.tot b{display:block;font-size:26px;font-weight:800}.tot span{font-size:13px;color:var(--mute)}
 #note{font-size:13px;color:var(--mute)}
 </style>
+<style>
+.who{display:flex;justify-content:flex-end;align-items:center;gap:10px;font-size:14px;color:var(--mute);margin-bottom:10px;flex-wrap:wrap}
+.who button{min-height:36px;padding:0 12px;font-size:14px}
+#auth{position:fixed;inset:0;background:var(--bg);z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+#auth.hide{display:none}
+.abox{width:min(100%,400px);display:grid;gap:12px}
+.abox h1{font-size:36px}
+.abox .err{color:var(--red);font-size:14px;min-height:1.2em}
+.abox .alt{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:14px}
+.link{border:0;padding:0;min-height:32px;background:none;text-decoration:underline;font-weight:600}
+.or{text-align:center;font-size:13px;color:var(--mute)}
+</style>
+<div class="who" id="who"></div>
 <div class="head">
   <div><h1>My payments</h1><div id="note"></div></div>
   <div class="tot"><b class="num" id="tot">—</b><span>Total per month</span></div>
@@ -93,6 +106,21 @@ input,select{min-height:44px;padding:8px 10px;border-radius:10px;border:1.5px so
 </form>
 </div>
 
+<div id="auth">
+<form class="abox" id="aForm">
+  <h1 id="aTitle">Sign in</h1>
+  <p class="mute" style="margin:0">Track your recurring payments. Your list is private to your account.</p>
+  <label>Email<input id="aEmail" type="email" autocomplete="email" required></label>
+  <label>Password<input id="aPass" type="password" autocomplete="current-password" minlength="6" required></label>
+  <div class="err" id="aErr" role="alert"></div>
+  <button class="pri" type="submit" id="aGo">Sign in</button>
+  <div class="or">or</div>
+  <button type="button" id="aGoogle">Continue with Google</button>
+  <div class="alt"><button type="button" class="link" id="aSwap">Create an account</button><button type="button" class="link" id="aReset">Forgot password?</button></div>
+</form>
+</div>
+
+<script src="config.js"></script>
 <script>{
 const $=s=>document.getElementById(s);
 const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -136,8 +164,7 @@ function showDetail(id){const p=plans.find(x=>x.id===id);if(!p){closeAll();retur
   $('dOv').classList.add('on')}
 function closeAll(){openId=null;armed=false;$('dOv').classList.remove('on');$('fOv').classList.remove('on')}
 
-function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(plans))}catch(e){}}
-async function persist(p,del){saveLocal();if(!db)return;try{const r=db.doc('plans/'+p.id);del?await r.delete():await r.set(clean(p))}catch(e){$('note').textContent='Couldn’t sync — kept on this device.'}}
+async function persist(p,del){if(!db)return;try{del?await db.del(p.id):await db.set(clean(p))}catch(e){$('note').textContent='Couldn’t save — check your connection.'}}
 function upd(f){const p=plans.find(x=>x.id===openId);if(!p)return;const q={...p};f(q);plans=plans.map(x=>x.id===q.id?q:x);render();persist(q)}
 
 document.addEventListener('click',e=>{
@@ -174,17 +201,41 @@ $('form').addEventListener('submit',e=>{e.preventDefault();const f=fromForm();
   plans=old?plans.map(x=>x.id===p.id?p:x):[...plans,p];
   $('fOv').classList.remove('on');openId=null;render();persist(p);showDetail(p.id)});
 
-try{plans=(JSON.parse(localStorage.getItem(KEY)||'null')||[]).map(clean)}catch(e){plans=[]}
 render();
+/* ---------- accounts (Firebase Auth + Firestore) ---------- */
+const V='https://www.gstatic.com/firebasejs/10.12.2/';
+let mode='in',unsub=null;
+const aErr=t=>{$('aErr').textContent=t||''};
+const nice=e=>{const c=(e&&e.code)||'';return({'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'No account with that email.','auth/email-already-in-use':'An account with that email already exists. Sign in instead.','auth/weak-password':'Password must be at least 6 characters.','auth/invalid-email':'That email address doesn’t look right.','auth/too-many-requests':'Too many tries. Wait a minute and try again.','auth/popup-closed-by-user':'Google sign-in was closed.','auth/network-request-failed':'No connection. Check your internet.'})[c]||'Something went wrong ('+(c||'unknown')+').'};
+function setMode(m){mode=m;$('aTitle').textContent=m==='in'?'Sign in':'Create account';$('aGo').textContent=m==='in'?'Sign in':'Create account';$('aSwap').textContent=m==='in'?'Create an account':'I already have an account';$('aPass').autocomplete=m==='in'?'current-password':'new-password';aErr()}
 (async()=>{
-  const timer=setTimeout(()=>{$('note').textContent='Can’t reach your saved list yet.'},10000);
-  const c=window.claude&&await claude.use('db');
-  if(!c){clearTimeout(timer);$('note').textContent='Saved on this device only.';
-    if(!plans.length){plans=[clean({id:'iphone',name:'iPhone',kind:'inst',total:1299,months:24,day:30,first:ymNow(),rem:3})];render()}return}
-  db=c;
-  db.collection('plans').onSnapshot(s=>{if(!s.metadata.fromCache){clearTimeout(timer);$('note').textContent=''}
-    plans=s.docs.map(d=>clean({...d.data(),id:d.id}));saveLocal();render()},
-    ()=>{clearTimeout(timer);db=null;$('note').textContent='Saved on this device only.'});
+  const cfg=window.FIREBASE_CONFIG;
+  if(!cfg||!cfg.apiKey){aErr('Setup needed: add your Firebase config to config.js.');$('aGo').disabled=true;$('aGoogle').disabled=true;return}
+  let A,FA,FS;
+  try{[A,FA,FS]=await Promise.all([import(V+'firebase-app.js'),import(V+'firebase-auth.js'),import(V+'firebase-firestore.js')])}catch(e){aErr('Couldn’t load sign-in. Check your connection and reload.');return}
+  const app=A.initializeApp(cfg),auth=FA.getAuth(app),fs=FS.getFirestore(app);
+  $('aSwap').onclick=()=>setMode(mode==='in'?'up':'in');
+  $('aForm').addEventListener('submit',async e=>{e.preventDefault();aErr();$('aGo').disabled=true;
+    try{const em=$('aEmail').value.trim(),pw=$('aPass').value;
+      mode==='in'?await FA.signInWithEmailAndPassword(auth,em,pw):await FA.createUserWithEmailAndPassword(auth,em,pw)}
+    catch(err){aErr(nice(err))}finally{$('aGo').disabled=false}});
+  $('aGoogle').onclick=async()=>{aErr();const pr=new FA.GoogleAuthProvider();
+    try{await FA.signInWithPopup(auth,pr)}catch(err){if(err&&(err.code==='auth/popup-blocked'||err.code==='auth/operation-not-supported-in-this-environment'))FA.signInWithRedirect(auth,pr);else aErr(nice(err))}};
+  $('aReset').onclick=async()=>{const em=$('aEmail').value.trim();if(!em){aErr('Enter your email above, then tap “Forgot password?”.');return}
+    try{await FA.sendPasswordResetEmail(auth,em);aErr('Reset link sent to '+em+'.')}catch(err){aErr(nice(err))}};
+  FA.onAuthStateChanged(auth,u=>{
+    if(unsub){unsub();unsub=null}
+    closeAll();plans=[];db=null;
+    if(!u){$('auth').classList.remove('hide');$('who').innerHTML='';render();return}
+    $('auth').classList.add('hide');
+    $('who').innerHTML=`<span>${esc(u.email||u.displayName||'Signed in')}</span><button id="out">Sign out</button>`;
+    $('out').onclick=()=>FA.signOut(auth);
+    const col=FS.collection(fs,'users',u.uid,'plans');
+    db={set:p=>FS.setDoc(FS.doc(col,p.id),p),del:id=>FS.deleteDoc(FS.doc(col,id))};
+    $('note').textContent='Loading…';
+    unsub=FS.onSnapshot(col,s=>{$('note').textContent='';plans=s.docs.map(d=>clean({...d.data(),id:d.id}));render()},
+      ()=>{$('note').textContent='Couldn’t load your payments. Try reloading.'});
+  });
 })();
 }</script>
 </body></html>
