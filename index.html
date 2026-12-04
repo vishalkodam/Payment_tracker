@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recurring Payments</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, calm bill list.
+   IDEA: a one-page ledger — item, payment, due date.
+   PICTURE: the list itself; tap a row for a details sheet.
+   COLOUR+TYPE: pale pink ground, ink, claret for due-soon; Libre Franklin.
+   LAYOUT: title + total, list, add button; modal sheet for details and form. */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--card:light-dark(#fff6f3,#2a201c);--ink:light-dark(#1a1817,#f6ece8);--mute:light-dark(#6b5f5a,#b9aaa4);--line:light-dark(#efc7bc,#463631);--teal:light-dark(#0d7680,#4fb3bb);--red:light-dark(#990f3d,#f0708f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Libre Franklin",system-ui,sans-serif}
+.wrap{max-width:760px;margin:0 auto;padding:clamp(20px,4vw,44px) 16px}
+h1,h2{font-weight:800;line-height:1.1;margin:0}
+.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mute{color:var(--mute)}
+button,input,select{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--ink);background:transparent;cursor:pointer;font-weight:600}
+button.pri{background:var(--ink);color:var(--bg)}
+button.warn{border-color:var(--red);color:var(--red)}
+button:focus-visible,input:focus-visible,select:focus-visible,.item:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<div class="wrap">
+
+<style>
+.head{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.head h1{font-size:clamp(30px,6vw,42px)}
+.tot{text-align:right}.tot b{display:block;font-size:26px;font-weight:800}.tot span{font-size:13px;color:var(--mute)}
+#note{font-size:13px;color:var(--mute)}
+</style>
+<div class="head">
+  <div><h1>My payments</h1><div id="note"></div></div>
+  <div class="tot"><b class="num" id="tot">—</b><span>Total per month</span></div>
+</div>
+
+<style>
+.list{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.lh,.item{display:grid;grid-template-columns:minmax(0,1fr) auto 110px;gap:12px;align-items:center;padding:14px 16px}
+.lh{font-size:13px;color:var(--mute);border-bottom:1px solid var(--line)}
+.item{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;text-align:left;min-height:64px;font-weight:400;cursor:pointer}
+.item:last-child{border-bottom:0}
+.item:hover{background:color-mix(in srgb,var(--line) 35%,transparent)}
+.item .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .a{font-weight:800}
+.item .d{text-align:right}.item .d small{display:block;font-size:12px;color:var(--mute)}
+.item.soon .d small{color:var(--red);font-weight:600}
+.item.off{opacity:.55}
+.r{text-align:right}
+.empty{padding:28px;text-align:center;color:var(--mute)}
+.add{margin-top:14px;width:100%}
+@media(max-width:420px){.lh,.item{grid-template-columns:minmax(0,1fr) auto;}.lh .r:last-child{display:none}.item .d{grid-column:1/-1;text-align:left;display:flex;gap:8px;align-items:baseline}.item .d small{display:inline}}
+</style>
+<div class="list">
+  <div class="lh"><span>Item</span><span class="r">Payment</span><span class="r">Due date</span></div>
+  <div id="rows"></div>
+</div>
+<button class="pri add" id="addBtn">+ Add payment</button>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;background:rgba(20,10,8,.55);display:none;align-items:center;justify-content:center;padding:16px;z-index:9}
+.ov.on{display:flex}
+.sheet{background:var(--bg);border-radius:18px;padding:22px;width:min(100%,460px);max-height:92vh;overflow:auto;display:grid;gap:12px}
+.sheet h2{font-size:26px}
+.big{font-size:40px;font-weight:800;line-height:1}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:0;font-size:15px}
+dt{color:var(--mute)}dd{margin:0;text-align:right}
+.bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--teal)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+label{display:grid;gap:4px;font-size:14px;font-weight:600}
+input,select{min-height:44px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--card)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.calc{font-size:14px;color:var(--mute)}
+.hide{display:none!important}
+</style>
+<div class="ov" id="dOv" role="dialog" aria-modal="true"><div class="sheet" id="detail"></div></div>
+<div class="ov" id="fOv" role="dialog" aria-modal="true" aria-labelledby="fTitle">
+<form class="sheet" id="form">
+  <h2 id="fTitle">Add payment</h2>
+  <label>Name<input id="fName" required placeholder="e.g. iPhone"></label>
+  <label>Type<select id="fKind"><option value="inst">Installment plan</option><option value="sub">Subscription / monthly bill</option></select></label>
+  <div class="two inst"><label>Total price ($)<input id="fTotal" type="number" step="0.01" min="0" inputmode="decimal"></label><label>Months<input id="fMonths" type="number" min="1" inputmode="numeric"></label></div>
+  <label class="sub hide">Amount per month ($)<input id="fAmt" type="number" step="0.01" min="0" inputmode="decimal"></label>
+  <div class="two"><label class="inst">APR (%)<input id="fApr" type="number" step="0.01" min="0" value="0" inputmode="decimal"></label><label>Due day of month<input id="fDay" type="number" min="1" max="31" required inputmode="numeric"></label></div>
+  <div class="two"><label>First payment month<input id="fFirst" type="month" required></label><label>Remind days before<input id="fRem" type="number" min="0" max="30" value="3" inputmode="numeric"></label></div>
+  <div class="calc num" id="fCalc"></div>
+  <div class="acts"><button type="button" data-close>Cancel</button><button class="pri" type="submit">Save</button></div>
+</form>
+</div>
+
+<script>{
+const $=s=>document.getElementById(s);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+(Math.round(n*100)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const today=()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),d.getDate())};
+const ymNow=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')};
+const fmt=d=>MON[d.getMonth()]+' '+d.getDate()+', '+d.getFullYear();
+const ord=n=>n+(n%100>=11&&n%100<=13?'th':['th','st','nd','rd'][n%10]||'th');
+const KEY='rp-plans-v1';
+let plans=[],db=null,editing=null,openId=null,armed=false;
+
+function dueDate(p,i){const [y,m]=String(p.first).split('-').map(Number);const t=(m-1)+i;const yy=y+Math.floor(t/12),mm=((t%12)+12)%12;return new Date(yy,mm,Math.min(+p.day||1,new Date(yy,mm+1,0).getDate()))}
+function amountAt(p,i){if(p.kind==='sub')return +p.amount||0;const n=Math.max(1,+p.months||1),P=+p.total||0,r=(+p.apr||0)/1200;
+  const b=r?Math.round(P*r/(1-Math.pow(1+r,-n))*100)/100:Math.round(P/n*100)/100;return(!r&&i===n-1)?Math.round((P-b*(n-1))*100)/100:b}
+const isDone=p=>p.kind!=='sub'&&(+p.paid||0)>=(+p.months||0);
+const left=p=>{let s=0;if(p.kind!=='sub')for(let i=+p.paid||0;i<+p.months;i++)s+=amountAt(p,i);return s};
+const days=d=>Math.round((d-today())/864e5);
+function when(p){const n=days(dueDate(p,+p.paid||0));return n<0?{t:'Overdue',w:1}:n===0?{t:'Due today',w:1}:n<=(+p.rem||0)?{t:'In '+n+(n===1?' day':' days'),w:1}:{t:'In '+n+' days',w:0}}
+const clean=p=>({id:p.id,name:String(p.name),kind:p.kind==='sub'?'sub':'inst',total:+p.total||0,months:+p.months||0,apr:+p.apr||0,amount:+p.amount||0,day:+p.day||1,first:String(p.first),rem:+p.rem||0,paid:+p.paid||0});
+
+function render(){
+  const list=[...plans].sort((a,b)=>isDone(a)-isDone(b)||(isDone(a)?0:dueDate(a,+a.paid||0)-dueDate(b,+b.paid||0)));
+  $('tot').textContent=money(plans.filter(p=>!isDone(p)).reduce((s,p)=>s+amountAt(p,+p.paid||0),0));
+  $('rows').innerHTML=list.length?list.map(p=>{const done=isDone(p);const w=done?null:when(p);
+    return`<button class="item${done?' off':w.w?' soon':''}" data-open="${esc(p.id)}"><span class="n">${esc(p.name)}</span><span class="a num">${done?'—':esc(money(amountAt(p,+p.paid||0)))}</span><span class="d num">${done?'Paid off':esc(fmt(dueDate(p,+p.paid||0)).replace(/, \d+$/,''))}<small>${done?'':esc(w.t)}</small></span></button>`}).join('')
+    :'<div class="empty">No payments yet.</div>';
+  if(openId)showDetail(openId);
+}
+function showDetail(id){const p=plans.find(x=>x.id===id);if(!p){closeAll();return}openId=id;
+  const paid=+p.paid||0,done=isDone(p),d=done?null:dueDate(p,paid),rd=d&&new Date(d.getFullYear(),d.getMonth(),d.getDate()-(+p.rem||0));
+  const sched=[];if(!done)for(let i=paid;i<paid+4&&(p.kind==='sub'||i<+p.months);i++)sched.push(`<dt>${esc(fmt(dueDate(p,i)))}</dt><dd class="num">${esc(money(amountAt(p,i)))}</dd>`);
+  $('detail').innerHTML=`<h2>${esc(p.name)}</h2>
+   ${done?'<div class="big" style="color:var(--teal)">Paid off</div>':`<div><div class="big num">${esc(money(amountAt(p,paid)))}</div><div class="mute">Due ${esc(fmt(d))} · ${esc(when(p).t.toLowerCase())}</div></div>`}
+   ${p.kind==='sub'?'':`<div class="bar"><i style="width:${Math.min(100,paid/(+p.months)*100)}%"></i></div>`}
+   <dl>${p.kind==='sub'?`<dt>Type</dt><dd>Monthly bill</dd><dt>Payments logged</dt><dd class="num">${paid}</dd>`
+     :`<dt>Total price</dt><dd class="num">${esc(money(p.total))}</dd><dt>Term</dt><dd>${+p.months} months · ${+p.apr}% APR</dd><dt>Paid</dt><dd class="num">${paid} of ${+p.months}</dd><dt>Remaining</dt><dd class="num">${esc(money(left(p)))}</dd>`}
+     <dt>Due day</dt><dd>${esc(ord(+p.day))} of each month</dd>${rd?`<dt>Reminder</dt><dd>${esc(fmt(rd))} (${+p.rem} days before)</dd>`:''}</dl>
+   ${sched.length?`<div><b>Upcoming</b><dl style="margin-top:6px">${sched.join('')}</dl></div>`:''}
+   <div class="acts"><button class="warn" data-del>${armed?'Tap to confirm':'Delete'}</button>${paid>0?'<button data-undo>Undo paid</button>':''}<button data-edit>Edit</button>${done?'':'<button class="pri" data-pay>Mark paid</button>'}<button data-close>Close</button></div>`;
+  $('dOv').classList.add('on')}
+function closeAll(){openId=null;armed=false;$('dOv').classList.remove('on');$('fOv').classList.remove('on')}
+
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(plans))}catch(e){}}
+async function persist(p,del){saveLocal();if(!db)return;try{const r=db.doc('plans/'+p.id);del?await r.delete():await r.set(clean(p))}catch(e){$('note').textContent='Couldn’t sync — kept on this device.'}}
+function upd(f){const p=plans.find(x=>x.id===openId);if(!p)return;const q={...p};f(q);plans=plans.map(x=>x.id===q.id?q:x);render();persist(q)}
+
+document.addEventListener('click',e=>{
+  if(e.target.classList.contains('ov')){closeAll();return}
+  const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.open!==undefined){armed=false;showDetail(d.open)}
+  else if(d.close!==undefined)closeAll();
+  else if(d.pay!==undefined)upd(q=>{q.paid=(+q.paid||0)+1});
+  else if(d.undo!==undefined)upd(q=>{q.paid=Math.max(0,(+q.paid||0)-1)});
+  else if(d.edit!==undefined){const p=plans.find(x=>x.id===openId);$('dOv').classList.remove('on');openForm(p)}
+  else if(d.del!==undefined){if(armed){const p=plans.find(x=>x.id===openId);plans=plans.filter(x=>x.id!==openId);closeAll();render();if(p)persist(p,1)}else{armed=true;showDetail(openId)}}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAll()});
+$('addBtn').onclick=()=>openForm(null);
+
+const F=['Name','Kind','Total','Months','Apr','Amt','Day','First','Rem'];
+const fromForm=()=>({kind:$('fKind').value,name:$('fName').value.trim(),total:+$('fTotal').value,months:+$('fMonths').value,apr:+$('fApr').value||0,amount:+$('fAmt').value,day:+$('fDay').value,first:$('fFirst').value,rem:+$('fRem').value||0});
+function kindUI(){const s=$('fKind').value==='sub';document.querySelectorAll('#form .inst').forEach(x=>x.classList.toggle('hide',s));document.querySelectorAll('#form .sub').forEach(x=>x.classList.toggle('hide',!s));calc()}
+function calc(){const p=fromForm();let t='';
+  if(p.kind==='sub'&&p.amount)t=money(p.amount)+' every month';
+  else if(p.kind==='inst'&&p.total&&p.months){const a=amountAt(p,0),l=amountAt(p,p.months-1);t=money(a)+'/month'+(l!==a?' (last '+money(l)+')':'')}
+  if(t&&p.day&&p.first)t+=' · first due '+fmt(dueDate(p,0));
+  $('fCalc').textContent=t}
+F.forEach(k=>$('f'+k).addEventListener('input',calc));$('fKind').addEventListener('change',kindUI);
+function openForm(p){editing=p?p.id:null;$('fTitle').textContent=p?'Edit payment':'Add payment';
+  const v=p||{kind:'inst',name:'',total:'',months:'',apr:0,amount:'',day:new Date().getDate(),first:ymNow(),rem:3};
+  $('fName').value=v.name;$('fKind').value=v.kind;$('fTotal').value=v.total||'';$('fMonths').value=v.months||'';$('fApr').value=v.apr||0;$('fAmt').value=v.amount||'';$('fDay').value=v.day;$('fFirst').value=v.first;$('fRem').value=v.rem;
+  kindUI();$('fOv').classList.add('on');$('fName').focus()}
+$('form').addEventListener('submit',e=>{e.preventDefault();const f=fromForm();
+  if(f.kind==='inst'&&!(f.total>0&&f.months>0)){$('fCalc').textContent='Enter a total price and number of months.';return}
+  if(f.kind==='sub'&&!(f.amount>0)){$('fCalc').textContent='Enter the monthly amount.';return}
+  const old=editing&&plans.find(x=>x.id===editing);
+  const p=clean({...(old||{paid:0}),...f,id:old?old.id:'p'+Date.now().toString(36)});
+  plans=old?plans.map(x=>x.id===p.id?p:x):[...plans,p];
+  $('fOv').classList.remove('on');openId=null;render();persist(p);showDetail(p.id)});
+
+try{plans=(JSON.parse(localStorage.getItem(KEY)||'null')||[]).map(clean)}catch(e){plans=[]}
+render();
+(async()=>{
+  const timer=setTimeout(()=>{$('note').textContent='Can’t reach your saved list yet.'},10000);
+  const c=window.claude&&await claude.use('db');
+  if(!c){clearTimeout(timer);$('note').textContent='Saved on this device only.';
+    if(!plans.length){plans=[clean({id:'iphone',name:'iPhone',kind:'inst',total:1299,months:24,day:30,first:ymNow(),rem:3})];render()}return}
+  db=c;
+  db.collection('plans').onSnapshot(s=>{if(!s.metadata.fromCache){clearTimeout(timer);$('note').textContent=''}
+    plans=s.docs.map(d=>clean({...d.data(),id:d.id}));saveLocal();render()},
+    ()=>{clearTimeout(timer);db=null;$('note').textContent='Saved on this device only.'});
+})();
+}</script>
+</body></html>
