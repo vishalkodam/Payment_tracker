@@ -30,7 +30,7 @@ A free, serverless app for tracking recurring payments (installment plans and su
 | **Subscriptions** | Fixed monthly bills with no end date. |
 | **Due dates** | Any day of the month; days 29 to 31 fall back to the last day of shorter months. |
 | **Reminders** | Per-payment "remind N days before" window, highlighted in the app and widget. |
-| **Email reminders** | A daily job emails each user at their login address when a payment enters its reminder window and again on the due day. This can be turned off per payment. |
+| **Email reminders** | Each user is emailed at their login address around **7 AM in their own time zone** when a payment enters its reminder window, and again on the due day. One email per user per day; this can be turned off per payment. |
 | **Accounts** | Email/password or Google sign-in. Email verification is required, and only Gmail, Yahoo and Outlook addresses are accepted. |
 | **Android widget** | Home-screen widget with the next four payments, the monthly total and a refresh button. It is linked to an account through a private code. |
 
@@ -49,13 +49,13 @@ flowchart LR
 
     subgraph Firebase["Firebase (Spark plan)"]
         AUTH["Authentication<br/>Email/Password · Google"]
-        FS[("Cloud Firestore<br/>users/{uid}/plans<br/>users/{uid}/meta/widget<br/>widgets/{code}")]
+        FS[("Cloud Firestore<br/>users/{uid}/plans<br/>users/{uid}/meta/profile · widget<br/>widgets/{code}")]
         RULES{{"Security rules"}}
     end
 
     subgraph GH["GitHub"]
         PAGES["GitHub Pages<br/>(hosts web app)"]
-        CRON["Actions: reminders.yml<br/>daily 07:07 CT"]
+        CRON["Actions: reminders.yml<br/>hourly"]
         BUILD["Actions: android.yml<br/>builds APK"]
         REL["Release: android-latest<br/>PaymentTracker.apk"]
     end
@@ -75,29 +75,30 @@ flowchart LR
 
 ### How the pieces interact
 
-1. **Web app.** A single static page served by GitHub Pages. It loads the Firebase JS SDK from Google's CDN, signs the user in and subscribes to `users/{uid}/plans` in real time. All payment math (amortization, due dates, reminder windows) runs in the browser.
+1. **Web app.** A single static page served by GitHub Pages. It loads the Firebase JS SDK from Google's CDN, signs the user in and subscribes to `users/{uid}/plans` in real time. All payment math (amortization, due dates, reminder windows) runs in the browser. On sign-in it also saves the device's time zone (for example `Asia/Kolkata`) to `users/{uid}/meta/profile`.
 2. **Widget summary.** When a user creates a widget code, the web app writes a compact JSON summary of upcoming payments to `widgets/{code}` and keeps it up to date whenever plans change.
 3. **Android app.** It stores the code, fetches `widgets/{code}` through the Firestore REST API with no login, caches the result and renders the widget. It refreshes every 30 minutes, when the refresh button is tapped, and on connect.
-4. **Email reminders.** A scheduled GitHub Actions workflow runs `scripts/send_reminders.py` daily. It reads every plan with the Firebase Admin SDK, finds payments whose days-until-due equals the reminder window or zero, groups them per user and sends one email per user through Gmail SMTP. Unverified accounts are skipped.
+4. **Email reminders.** A GitHub Actions workflow runs `scripts/send_reminders.py` every hour. For each user it converts the current time to that user's saved time zone and only continues if it is their 7 AM hour and they haven't already been emailed that local day. It then computes "today" in their zone, finds payments whose days-until-due equals the reminder window or zero, and sends one email through Gmail SMTP. Afterwards it records `lastSent` so retries and late runs never send duplicates. Unverified accounts are skipped.
 5. **Android build.** Every push that touches `android/` builds a signed APK and publishes it to the `android-latest` release, so the download link never changes.
 
 ### Reminder flow
 
 ```mermaid
 sequenceDiagram
-    participant C as GitHub Actions (daily)
+    participant C as GitHub Actions (hourly)
     participant F as Firestore
     participant A as Firebase Auth
     participant G as Gmail SMTP
     participant U as User
-    C->>F: collection_group("plans").stream()
-    F-->>C: all plans
-    C->>C: next due date per plan<br/>days == remind days or 0?
-    loop each user with due payments
-        C->>A: get_user(uid)
-        A-->>C: email (verified only)
-        C->>G: send reminder email
+    C->>F: read users/*/meta/profile (tz, lastSent)
+    C->>F: read users/*/plans
+    loop each user
+        C->>C: local time in user's tz<br/>7 AM hour and not sent today?
+        C->>C: due in N reminder days or today?
+        C->>A: get_user(uid) (verified email only)
+        C->>G: send one reminder email
         G-->>U: "Upcoming payment: iPhone $54.13 on Dec 30"
+        C->>F: set meta/profile.lastSent = local date
     end
 ```
 
@@ -110,7 +111,7 @@ sequenceDiagram
 | Web front end | HTML, CSS, vanilla JavaScript (single file, no build step) |
 | Hosting | GitHub Pages |
 | Auth and database | Firebase Authentication, Cloud Firestore (JS SDK 10.12.2) |
-| Scheduled jobs | GitHub Actions cron, Python 3.12, `firebase-admin` |
+| Scheduled jobs | GitHub Actions hourly cron, Python 3.12, `firebase-admin`, per-user `zoneinfo` time zones |
 | Email | Gmail SMTP with an app password |
 | Android | Kotlin, Android SDK (min 26, target 34), `AppWidgetProvider` with `RemoteViews`; no third-party libraries |
 | Android CI/CD | GitHub Actions, Gradle 8.9, AGP 8.7.3, published with `softprops/action-gh-release` |
@@ -125,7 +126,7 @@ sequenceDiagram
 ├── config.js                   # Firebase web config (public by design)
 ├── firestore.rules             # Firestore security rules (paste into the Firebase console)
 ├── scripts/
-│   └── send_reminders.py       # Daily email reminder job
+│   └── send_reminders.py       # Hourly email reminder job (per-user time zones)
 ├── android/                    # Android widget app (Gradle project)
 │   ├── app/src/main/java/com/vishalkodam/paytracker/
 │   │   ├── MainActivity.kt     # Connect screen (code entry, deep link, pin widget)
@@ -134,7 +135,7 @@ sequenceDiagram
 │   ├── app/src/main/res/       # Layouts, widget config, icons
 │   └── widget-signing.keystore # Fixed signing key so updates install in place
 └── .github/workflows/
-    ├── reminders.yml           # Daily reminder job (cron + manual run)
+    ├── reminders.yml           # Hourly reminder job (cron + manual run)
     └── android.yml             # Builds and publishes the APK
 ```
 
@@ -155,6 +156,8 @@ sequenceDiagram
 | `rem` | number | Remind N days before |
 | `paid` | number | Payments made so far |
 | `email` | boolean | Send email reminders |
+
+**`users/{uid}/meta/profile`**: `{ tz, lastSent }`. `tz` is the user's IANA time zone, saved by the web app; `lastSent` is the local date of the last reminder email, written by the job.
 
 **`users/{uid}/meta/widget`**: `{ token }`, the user's current widget code.
 
@@ -193,7 +196,7 @@ Add three repository secrets under *Settings → Secrets and variables → Actio
 | `GMAIL_USER` | Sending Gmail address |
 | `GMAIL_APP_PASSWORD` | 16-character [Gmail app password](https://myaccount.google.com/apppasswords) (requires 2-Step Verification) |
 
-Test from *Actions → Payment reminders → Run workflow* with **dry run** on to print emails without sending.
+Test from *Actions → Payment reminders → Run workflow*. Turn on **force** to run outside the 7 AM hour, and on **dry run** to print emails without sending. The send hour (`SEND_HOUR`) and the fallback time zone (`TZ_NAME`, used for users who haven't signed in since time zones were added) are set in `reminders.yml`.
 
 ### 4. Android app
 Push any change under `android/` or run *Actions → Android widget app → Run workflow*. The APK is published to the `android-latest` release. In `android/.../WidgetData.kt`, update `PROJECT`, `API_KEY` and `TRACKER_URL` for your own project.
@@ -213,6 +216,7 @@ Push any change under `android/` or run *Actions → Android widget app → Run 
 
 - **Scheduled job pauses:** GitHub pauses scheduled workflows after 60 days without repository activity. GitHub sends an email, and the job can be re-enabled from the Actions tab.
 - **Email volume:** Gmail SMTP sends about 500 emails per day.
-- **Reminder time zone:** reminder days are calculated in `America/Chicago`. Change `TZ_NAME` in `reminders.yml` if needed.
+- **Reminder time zone:** the time zone is taken from the device the user last signed in on. A user who moves will switch over the next time they open the app. Users who haven't signed in since this feature was added use `America/Chicago` until they do.
+- **Send time:** GitHub may start scheduled runs a few minutes late at busy times, so emails arrive in the 7 AM hour rather than at exactly 7:00.
 - **Android distribution:** the Android app is installed manually from the APK and is not on the Google Play Store, so updates are not automatic.
 - **Widget refresh:** the widget updates about every 30 minutes, which is Android's minimum for widgets, or when the refresh button is tapped.

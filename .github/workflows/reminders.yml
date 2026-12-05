@@ -2,13 +2,21 @@ name: Payment reminders
 
 on:
   schedule:
-    - cron: "7 13 * * *"   # every day ~7:07 AM Central (13:07 UTC)
+    - cron: "7 * * * *"   # hourly; each user is emailed once, around 7 AM in their own time zone
   workflow_dispatch:
     inputs:
       dry_run:
         description: "Print emails instead of sending"
         type: boolean
         default: false
+      force:
+        description: "Ignore the 7 AM hour and the once-a-day check (for testing)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: payment-reminders
+  cancel-in-progress: false
 
 jobs:
   send:
@@ -18,11 +26,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: .github/workflows/reminders.yml
       - run: pip install firebase-admin==6.5.0
       - run: python scripts/send_reminders.py
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          TZ_NAME: America/Chicago
+          TZ_NAME: America/Chicago   # fallback for users with no saved time zone
+          SEND_HOUR: "7"
           DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
+          FORCE: ${{ inputs.force && '1' || '0' }}
