@@ -112,7 +112,7 @@ input,select{min-height:44px;padding:8px 10px;border-radius:10px;border:1.5px so
 <form class="abox" id="aForm">
   <h1 id="aTitle">Sign in</h1>
   <p class="mute" style="margin:0">Track your recurring payments. Your list is private to your account.</p>
-  <label>Email<input id="aEmail" type="email" autocomplete="email" required></label>
+  <label>Email (Gmail, Yahoo or Outlook)<input id="aEmail" type="email" autocomplete="email" required></label>
   <label>Password<input id="aPass" type="password" autocomplete="current-password" minlength="6" required></label>
   <div class="err" id="aErr" role="alert"></div>
   <button class="pri" type="submit" id="aGo">Sign in</button>
@@ -217,8 +217,10 @@ render();
 const V='https://www.gstatic.com/firebasejs/10.12.2/';
 let mode='in',unsub=null;
 const aErr=t=>{$('aErr').textContent=t||''};
-const TEMP=['mailinator.com','guerrillamail.com','guerrillamail.net','sharklasers.com','grr.la','10minutemail.com','10minutemail.net','tempmail.com','temp-mail.org','tempmail.net','tempmailo.com','tmpmail.org','tmpmail.net','yopmail.com','yopmail.net','trashmail.com','getnada.com','nada.email','dispostable.com','maildrop.cc','throwawaymail.com','fakeinbox.com','mintemail.com','emailondeck.com','mohmal.com','burnermail.io','moakt.com','mailnesia.com','mytemp.email','tempr.email','discard.email','spamgourmet.com','mailcatch.com','inboxkitten.com','1secmail.com','1secmail.org','1secmail.net','emailfake.com','fakemail.net','temp-mail.io','minuteinbox.com','luxusmail.org','tempinbox.com','spambox.us','mail.tm','mail.gw'];
-function badEmail(em){const m=/^[^\s@]+@([a-z0-9-]+(\.[a-z0-9-]+)+)$/i.exec(em);if(!m)return'Enter a valid email address.';const d=m[1].toLowerCase();if(!/\.[a-z]{2,}$/.test(d))return'Enter a valid email address.';if(TEMP.some(t=>d===t||d.endsWith('.'+t)))return'Temporary email addresses aren’t allowed. Use your Gmail, Yahoo, Outlook, work or school email.';return''}
+const ALLOWED=['gmail.com','googlemail.com','yahoo.com','ymail.com','outlook.com','hotmail.com','live.com','msn.com'];
+const domOk=em=>ALLOWED.includes(String(em||'').trim().toLowerCase().split('@').pop());
+const NOT_ALLOWED='Please use a Gmail, Yahoo or Outlook email address.';
+function badEmail(em){if(!/^[^\s@]+@[^\s@]+$/.test(em))return'Enter a valid email address.';return domOk(em)?'':NOT_ALLOWED}
 const nice=e=>{const c=(e&&e.code)||'';return({'auth/invalid-credential':'Wrong email or password.','auth/wrong-password':'Wrong email or password.','auth/user-not-found':'No account with that email.','auth/email-already-in-use':'An account with that email already exists. Sign in instead.','auth/weak-password':'Password must be at least 6 characters.','auth/invalid-email':'That email address doesn’t look right.','auth/too-many-requests':'Too many tries. Wait a minute and try again.','auth/popup-closed-by-user':'Google sign-in was closed.','auth/network-request-failed':'No connection. Check your internet.'})[c]||'Something went wrong ('+(c||'unknown')+').'};
 function setMode(m){mode=m;$('aTitle').textContent=m==='in'?'Sign in':'Create account';$('aGo').textContent=m==='in'?'Sign in':'Create account';$('aSwap').textContent=m==='in'?'Create an account':'I already have an account';$('aPass').autocomplete=m==='in'?'current-password':'new-password';aErr()}
 (async()=>{
@@ -230,7 +232,7 @@ function setMode(m){mode=m;$('aTitle').textContent=m==='in'?'Sign in':'Create ac
   $('aSwap').onclick=()=>setMode(mode==='in'?'up':'in');
   $('aForm').addEventListener('submit',async e=>{e.preventDefault();aErr();$('aGo').disabled=true;
     try{const em=$('aEmail').value.trim(),pw=$('aPass').value;
-      if(mode==='in')await FA.signInWithEmailAndPassword(auth,em,pw);
+      if(mode==='in'){if(!domOk(em)){aErr(NOT_ALLOWED);return}await FA.signInWithEmailAndPassword(auth,em,pw)}
       else{const bad=badEmail(em);if(bad){aErr(bad);return}
         const c=await FA.createUserWithEmailAndPassword(auth,em,pw);
         try{await FA.sendEmailVerification(c.user)}catch(x){}}}
@@ -248,6 +250,7 @@ function setMode(m){mode=m;$('aTitle').textContent=m==='in'?'Sign in':'Create ac
   function enter(u){
     if(unsub){unsub();unsub=null}
     closeAll();plans=[];db=null;
+    if(u&&!domOk(u.email)){FA.signOut(auth);setTimeout(()=>aErr(NOT_ALLOWED),0);return}
     const verify=!!u&&!u.emailVerified;
     $('aForm').classList.toggle('hide',verify);$('vBox').classList.toggle('hide',!verify);
     if(!u||verify){$('auth').classList.remove('hide');$('who').innerHTML='';render();if(verify){$('vEmail').textContent=u.email||'';vErr()}return}
