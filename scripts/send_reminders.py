@@ -107,8 +107,13 @@ def main():
         except (smtplib.SMTPException, OSError) as e:
             print(f"port 465 login failed ({e!r}); trying 587 with STARTTLS")
             smtp = smtplib.SMTP("smtp.gmail.com", 587, timeout=30)
+            smtp.ehlo()
             smtp.starttls()
-            smtp.login(sender, pw)
+            smtp.ehlo()
+            print("server auth methods:", smtp.esmtp_features.get("auth"))
+            smtp.user, smtp.password = sender, pw
+            code, resp = smtp.auth("LOGIN", smtp.auth_login, initial_response_ok=False)
+            print("login reply code:", code)
     try:
         for uid, items in due.items():
             try:
