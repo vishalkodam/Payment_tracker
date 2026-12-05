@@ -100,20 +100,8 @@ def main():
     pw = "".join((os.environ.get("GMAIL_APP_PASSWORD") or "").split())  # drops spaces, NBSPs, newlines
     smtp = None
     if not dry:
-        print(f"sender looks like an email: {'@' in sender}; app password length: {len(pw)} (should be 16)")
-        try:
-            smtp = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30)
-            smtp.login(sender, pw)
-        except (smtplib.SMTPException, OSError) as e:
-            print(f"port 465 login failed ({e!r}); trying 587 with STARTTLS")
-            smtp = smtplib.SMTP("smtp.gmail.com", 587, timeout=30)
-            smtp.ehlo()
-            smtp.starttls()
-            smtp.ehlo()
-            print("server auth methods:", smtp.esmtp_features.get("auth"))
-            smtp.user, smtp.password = sender, pw
-            code, resp = smtp.auth("LOGIN", smtp.auth_login, initial_response_ok=False)
-            print("login reply code:", code)
+        smtp = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30)
+        smtp.login(sender, pw)
     try:
         for uid, items in due.items():
             try:
