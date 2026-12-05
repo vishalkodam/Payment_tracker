@@ -1,0 +1,42 @@
+name: Android widget app
+
+on:
+  push:
+    branches: [main, android-widget]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build APK
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+      - name: Rename
+        run: cp android/app/build/outputs/apk/release/app-release.apk PaymentTracker.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PaymentTracker-apk
+          path: PaymentTracker.apk
+      - name: Publish to "Android app" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-latest
+          name: Android widget app
+          make_latest: true
+          body: |
+            Payment Tracker Android widget app (build ${{ github.run_number }}, branch ${{ github.ref_name }}).
+            Download PaymentTracker.apk on your Android phone and open it to install.
+          files: PaymentTracker.apk
