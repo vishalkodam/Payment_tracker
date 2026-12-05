@@ -3,7 +3,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     // Each signed-in user can read and write only their own payments.
     match /users/{uid}/{document=**} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if request.auth != null && request.auth.uid == uid
+                         && request.auth.token.email_verified == true;
     }
   }
 }
