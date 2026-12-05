@@ -30,7 +30,7 @@ A free, serverless app for tracking recurring payments (installment plans and su
 | **Subscriptions** | Fixed monthly bills with no end date. |
 | **Due dates** | Any day of the month; days 29 to 31 fall back to the last day of shorter months. |
 | **Reminders** | Per-payment "remind N days before" window, highlighted in the app and widget. |
-| **Email reminders** | Each user is emailed at their login address around **7 AM in their own time zone** when a payment enters its reminder window, and again on the due day. One email per user per day; this can be turned off per payment. |
+| **Email reminders** | Emails go out **only when a payment needs a reminder**: on the day it enters its reminder window (e.g. 3 days before) and on the due day, around **7 AM in the user's own time zone**. Payments due the same day are combined into one email. This can be turned off per payment. |
 | **Accounts** | Email/password or Google sign-in. Email verification is required, and only Gmail, Yahoo and Outlook addresses are accepted. |
 | **Android widget** | Home-screen widget with the next four payments, the monthly total and a refresh button. It is linked to an account through a private code. |
 
@@ -78,7 +78,7 @@ flowchart LR
 1. **Web app.** A single static page served by GitHub Pages. It loads the Firebase JS SDK from Google's CDN, signs the user in and subscribes to `users/{uid}/plans` in real time. All payment math (amortization, due dates, reminder windows) runs in the browser. On sign-in it also saves the device's time zone (for example `Asia/Kolkata`) to `users/{uid}/meta/profile`.
 2. **Widget summary.** When a user creates a widget code, the web app writes a compact JSON summary of upcoming payments to `widgets/{code}` and keeps it up to date whenever plans change.
 3. **Android app.** It stores the code, fetches `widgets/{code}` through the Firestore REST API with no login, caches the result and renders the widget. It refreshes every 30 minutes, when the refresh button is tapped, and on connect.
-4. **Email reminders.** A GitHub Actions workflow runs `scripts/send_reminders.py` every hour. For each user it converts the current time to that user's saved time zone and only continues if it is their 7 AM hour and they haven't already been emailed that local day. It then computes "today" in their zone, finds payments whose days-until-due equals the reminder window or zero, and sends one email through Gmail SMTP. Afterwards it records `lastSent` so retries and late runs never send duplicates. Unverified accounts are skipped.
+4. **Email reminders.** A GitHub Actions workflow runs `scripts/send_reminders.py` every hour. Checking is not sending: most runs find nothing due and send no email. For each user it converts the current time to that user's saved time zone and only continues if it is their 7 AM hour and they haven't already been emailed that local day. It then computes "today" in their zone, finds payments whose days-until-due equals the reminder window or zero, and sends one email through Gmail SMTP. Afterwards it records `lastSent` so retries and late runs never send duplicates. Unverified accounts are skipped.
 5. **Android build.** Every push that touches `android/` builds a signed APK and publishes it to the `android-latest` release, so the download link never changes.
 
 ### Reminder flow
