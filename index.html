@@ -304,6 +304,8 @@ function setMode(m){mode=m;$('aTitle').textContent=m==='in'?'Sign in':'Create ac
       try{if(old)await FS.deleteDoc(FS.doc(fs,'widgets',old));await FS.deleteDoc(wMeta);wTok=null;wLast='';drawWidget();$('wErr').textContent='Widget turned off. The old code no longer works.'}
       catch(e){$('wErr').textContent='Couldn’t turn it off. Try again.'}};
     FS.getDoc(wMeta).then(d=>{const t=d.exists()&&d.data().token;if(t){wTok=String(t);syncW()}drawWidget()}).catch(()=>{});
+    try{const tz=Intl.DateTimeFormat().resolvedOptions().timeZone;const pr=FS.doc(fs,'users',u.uid,'meta','profile');
+      if(tz)FS.getDoc(pr).then(d=>{if(!d.exists()||d.data().tz!==tz)return FS.setDoc(pr,{tz},{merge:true})}).catch(()=>{})}catch(e){}
     const col=FS.collection(fs,'users',u.uid,'plans');
     db={set:p=>FS.setDoc(FS.doc(col,p.id),p),del:id=>FS.deleteDoc(FS.doc(col,id))};
     $('note').textContent='Loading…';
