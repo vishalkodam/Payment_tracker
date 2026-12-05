@@ -216,7 +216,5 @@ Push any change under `android/` or run *Actions → Android widget app → Run 
 
 - **Scheduled job pauses:** GitHub pauses scheduled workflows after 60 days without repository activity. GitHub sends an email, and the job can be re-enabled from the Actions tab.
 - **Email volume:** Gmail SMTP sends about 500 emails per day.
-- **Reminder time zone:** the time zone is taken from the device the user last signed in on. A user who moves will switch over the next time they open the app. Users who haven't signed in since this feature was added use `America/Chicago` until they do.
-- **Send time:** GitHub may start scheduled runs a few minutes late at busy times, so emails arrive in the 7 AM hour rather than at exactly 7:00.
 - **Android distribution:** the Android app is installed manually from the APK and is not on the Google Play Store, so updates are not automatic.
 - **Widget refresh:** the widget updates about every 30 minutes, which is Android's minimum for widgets, or when the refresh button is tapped.
