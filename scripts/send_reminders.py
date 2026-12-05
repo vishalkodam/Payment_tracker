@@ -80,7 +80,7 @@ def main():
             continue
         p = snap.to_dict() or {}
         try:
-            if is_done(p):
+            if is_done(p) or p.get("email") is False:
                 continue
             i = int(num(p.get("paid")))
             d = due_date(p, i)

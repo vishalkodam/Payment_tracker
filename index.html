@@ -89,6 +89,7 @@ label{display:grid;gap:4px;font-size:14px;font-weight:600}
 input,select{min-height:44px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--line);background:var(--card)}
 .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .calc{font-size:14px;color:var(--mute)}
+.chk{display:flex;align-items:center;gap:10px;font-weight:600}.chk input{width:22px;height:22px;min-height:0;accent-color:var(--teal)}
 .hide{display:none!important}
 </style>
 <div class="ov" id="dOv" role="dialog" aria-modal="true"><div class="sheet" id="detail"></div></div>
@@ -101,6 +102,7 @@ input,select{min-height:44px;padding:8px 10px;border-radius:10px;border:1.5px so
   <label class="sub hide">Amount per month ($)<input id="fAmt" type="number" step="0.01" min="0" inputmode="decimal"></label>
   <div class="two"><label class="inst">APR (%)<input id="fApr" type="number" step="0.01" min="0" value="0" inputmode="decimal"></label><label>Due day of month<input id="fDay" type="number" min="1" max="31" required inputmode="numeric"></label></div>
   <div class="two"><label>First payment month<input id="fFirst" type="month" required></label><label>Remind days before<input id="fRem" type="number" min="0" max="30" value="3" inputmode="numeric"></label></div>
+  <label class="chk"><input id="fEmail" type="checkbox" checked> Email me a reminder</label>
   <div class="calc num" id="fCalc"></div>
   <div class="acts"><button type="button" data-close>Cancel</button><button class="pri" type="submit">Save</button></div>
 </form>
@@ -140,7 +142,7 @@ const isDone=p=>p.kind!=='sub'&&(+p.paid||0)>=(+p.months||0);
 const left=p=>{let s=0;if(p.kind!=='sub')for(let i=+p.paid||0;i<+p.months;i++)s+=amountAt(p,i);return s};
 const days=d=>Math.round((d-today())/864e5);
 function when(p){const n=days(dueDate(p,+p.paid||0));return n<0?{t:'Overdue',w:1}:n===0?{t:'Due today',w:1}:n<=(+p.rem||0)?{t:'In '+n+(n===1?' day':' days'),w:1}:{t:'In '+n+' days',w:0}}
-const clean=p=>({id:p.id,name:String(p.name),kind:p.kind==='sub'?'sub':'inst',total:+p.total||0,months:+p.months||0,apr:+p.apr||0,amount:+p.amount||0,day:+p.day||1,first:String(p.first),rem:+p.rem||0,paid:+p.paid||0});
+const clean=p=>({id:p.id,name:String(p.name),kind:p.kind==='sub'?'sub':'inst',total:+p.total||0,months:+p.months||0,apr:+p.apr||0,amount:+p.amount||0,day:+p.day||1,first:String(p.first),rem:+p.rem||0,paid:+p.paid||0,email:p.email!==false});
 
 function render(){
   const list=[...plans].sort((a,b)=>isDone(a)-isDone(b)||(isDone(a)?0:dueDate(a,+a.paid||0)-dueDate(b,+b.paid||0)));
@@ -158,7 +160,7 @@ function showDetail(id){const p=plans.find(x=>x.id===id);if(!p){closeAll();retur
    ${p.kind==='sub'?'':`<div class="bar"><i style="width:${Math.min(100,paid/(+p.months)*100)}%"></i></div>`}
    <dl>${p.kind==='sub'?`<dt>Type</dt><dd>Monthly bill</dd><dt>Payments logged</dt><dd class="num">${paid}</dd>`
      :`<dt>Total price</dt><dd class="num">${esc(money(p.total))}</dd><dt>Term</dt><dd>${+p.months} months · ${+p.apr}% APR</dd><dt>Paid</dt><dd class="num">${paid} of ${+p.months}</dd><dt>Remaining</dt><dd class="num">${esc(money(left(p)))}</dd>`}
-     <dt>Due day</dt><dd>${esc(ord(+p.day))} of each month</dd>${rd?`<dt>Reminder</dt><dd>${esc(fmt(rd))} (${+p.rem} days before)</dd>`:''}</dl>
+     <dt>Due day</dt><dd>${esc(ord(+p.day))} of each month</dd>${rd?`<dt>Reminder</dt><dd>${esc(fmt(rd))} (${+p.rem} days before)${p.email!==false?' · by email':''}</dd>`:''}</dl>
    ${sched.length?`<div><b>Upcoming</b><dl style="margin-top:6px">${sched.join('')}</dl></div>`:''}
    <div class="acts"><button class="warn" data-del>${armed?'Tap to confirm':'Delete'}</button>${paid>0?'<button data-undo>Undo paid</button>':''}<button data-edit>Edit</button>${done?'':'<button class="pri" data-pay>Mark paid</button>'}<button data-close>Close</button></div>`;
   $('dOv').classList.add('on')}
@@ -181,7 +183,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeAll()});
 $('addBtn').onclick=()=>openForm(null);
 
 const F=['Name','Kind','Total','Months','Apr','Amt','Day','First','Rem'];
-const fromForm=()=>({kind:$('fKind').value,name:$('fName').value.trim(),total:+$('fTotal').value,months:+$('fMonths').value,apr:+$('fApr').value||0,amount:+$('fAmt').value,day:+$('fDay').value,first:$('fFirst').value,rem:+$('fRem').value||0});
+const fromForm=()=>({kind:$('fKind').value,name:$('fName').value.trim(),total:+$('fTotal').value,months:+$('fMonths').value,apr:+$('fApr').value||0,amount:+$('fAmt').value,day:+$('fDay').value,first:$('fFirst').value,rem:+$('fRem').value||0,email:$('fEmail').checked});
 function kindUI(){const s=$('fKind').value==='sub';document.querySelectorAll('#form .inst').forEach(x=>x.classList.toggle('hide',s));document.querySelectorAll('#form .sub').forEach(x=>x.classList.toggle('hide',!s));calc()}
 function calc(){const p=fromForm();let t='';
   if(p.kind==='sub'&&p.amount)t=money(p.amount)+' every month';
@@ -191,7 +193,7 @@ function calc(){const p=fromForm();let t='';
 F.forEach(k=>$('f'+k).addEventListener('input',calc));$('fKind').addEventListener('change',kindUI);
 function openForm(p){editing=p?p.id:null;$('fTitle').textContent=p?'Edit payment':'Add payment';
   const v=p||{kind:'inst',name:'',total:'',months:'',apr:0,amount:'',day:new Date().getDate(),first:ymNow(),rem:3};
-  $('fName').value=v.name;$('fKind').value=v.kind;$('fTotal').value=v.total||'';$('fMonths').value=v.months||'';$('fApr').value=v.apr||0;$('fAmt').value=v.amount||'';$('fDay').value=v.day;$('fFirst').value=v.first;$('fRem').value=v.rem;
+  $('fName').value=v.name;$('fKind').value=v.kind;$('fTotal').value=v.total||'';$('fMonths').value=v.months||'';$('fApr').value=v.apr||0;$('fAmt').value=v.amount||'';$('fDay').value=v.day;$('fFirst').value=v.first;$('fRem').value=v.rem;$('fEmail').checked=v.email!==false;
   kindUI();$('fOv').classList.add('on');$('fName').focus()}
 $('form').addEventListener('submit',e=>{e.preventDefault();const f=fromForm();
   if(f.kind==='inst'&&!(f.total>0&&f.months>0)){$('fCalc').textContent='Enter a total price and number of months.';return}
