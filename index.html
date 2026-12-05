@@ -93,6 +93,22 @@ input,select{min-height:44px;padding:8px 10px;border-radius:10px;border:1.5px so
 .hide{display:none!important}
 </style>
 <div class="ov" id="dOv" role="dialog" aria-modal="true"><div class="sheet" id="detail"></div></div>
+<style>
+.wcode{font:800 24px/1.2 "Libre Franklin",system-ui,sans-serif;letter-spacing:.06em;padding:14px;border-radius:12px;background:var(--card);border:1.5px dashed var(--line);text-align:center;user-select:all;overflow-wrap:anywhere}
+.steps{margin:0;padding-left:20px;display:grid;gap:8px;font-size:15px}
+.wbtn{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:10px;border:1.5px solid var(--ink);font-weight:600;color:inherit;text-decoration:none}
+.wbtn.pri{background:var(--ink);color:var(--bg)}
+</style>
+<div class="ov" id="wOv" role="dialog" aria-modal="true" aria-labelledby="wTitle"><div class="sheet" id="wSheet">
+  <h2 id="wTitle">Android widget</h2>
+  <ol class="steps">
+    <li>On your Android phone, download and install the app.<br><a class="wbtn" style="margin-top:6px" href="https://github.com/vishalkodam/Payment_tracker/releases/latest/download/PaymentTracker.apk">Download app (.apk)</a></li>
+    <li>Connect it with your private code:</li>
+  </ol>
+  <div id="wBody" class="mute">Loading…</div>
+  <div class="err" id="wErr" role="alert" style="color:var(--red);font-size:14px"></div>
+  <div class="acts"><button type="button" data-close>Close</button></div>
+</div></div>
 <div class="ov" id="fOv" role="dialog" aria-modal="true" aria-labelledby="fTitle">
 <form class="sheet" id="form">
   <h2 id="fTitle">Add payment</h2>
@@ -173,7 +189,7 @@ function showDetail(id){const p=plans.find(x=>x.id===id);if(!p){closeAll();retur
    ${sched.length?`<div><b>Upcoming</b><dl style="margin-top:6px">${sched.join('')}</dl></div>`:''}
    <div class="acts"><button class="warn" data-del>${armed?'Tap to confirm':'Delete'}</button>${paid>0?'<button data-undo>Undo paid</button>':''}<button data-edit>Edit</button>${done?'':'<button class="pri" data-pay>Mark paid</button>'}<button data-close>Close</button></div>`;
   $('dOv').classList.add('on')}
-function closeAll(){openId=null;armed=false;$('dOv').classList.remove('on');$('fOv').classList.remove('on')}
+function closeAll(){openId=null;armed=false;['dOv','fOv','wOv'].forEach(i=>$(i).classList.remove('on'))}
 
 async function persist(p,del){if(!db)return;try{del?await db.del(p.id):await db.set(clean(p))}catch(e){$('note').textContent='Couldn’t save — check your connection.'}}
 function upd(f){const p=plans.find(x=>x.id===openId);if(!p)return;const q={...p};f(q);plans=plans.map(x=>x.id===q.id?q:x);render();persist(q)}
@@ -215,7 +231,26 @@ $('form').addEventListener('submit',e=>{e.preventDefault();const f=fromForm();
 render();
 /* ---------- accounts (Firebase Auth + Firestore) ---------- */
 const V='https://www.gstatic.com/firebasejs/10.12.2/';
-let mode='in',unsub=null;
+let mode='in',unsub=null,wTok=null,wLast='',wMeta=null,wCol=null,syncW=()=>{};
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function widgetJson(){const items=[];let month=0;
+  for(const p of plans){if(isDone(p))continue;const k=+p.paid||0;month+=amountAt(p,k);
+    for(let i=k;i<k+2&&(p.kind==='sub'||i<+p.months);i++)items.push({n:String(p.name).slice(0,60),a:amountAt(p,i),d:ymd(dueDate(p,i)),r:+p.rem||0})}
+  items.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
+  return JSON.stringify({v:1,month:Math.round(month*100)/100,items:items.slice(0,8)})}
+const fmtCode=t=>String(t).match(/.{1,4}/g).join('-');
+function newCode(){const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789',b=new Uint8Array(16);crypto.getRandomValues(b);return Array.from(b,x=>A[x%A.length]).join('')}
+function drawWidget(){const b=$('wBody');if(!b)return;
+  if(!wTok){b.innerHTML='<button class="pri" type="button" id="wMake" style="width:100%">Create my widget code</button>';$('wMake').onclick=makeCode;return}
+  const c=fmtCode(wTok);
+  b.innerHTML=`<div class="wcode" id="wCode"></div>
+    <div class="acts" style="justify-content:stretch;margin-top:10px"><a class="wbtn pri" style="flex:1" href="paytracker://connect?code=${esc(wTok)}">Open in app</a><button type="button" id="wCopy" style="flex:1">Copy code</button></div>
+    <p class="mute" style="font-size:13px;margin:10px 0 0">“Open in app” works on the phone where the app is installed. Keep this code private: anyone with it can see your upcoming payments (not change them).</p>
+    <button type="button" class="link" id="wReset" style="margin-top:6px">Turn off and make a new code</button>`;
+  $('wCode').textContent=c;
+  $('wCopy').onclick=async()=>{try{await navigator.clipboard.writeText(c);$('wErr').textContent='Copied.'}catch(e){$('wErr').textContent='Select the code and copy it.'}};
+  $('wReset').onclick=resetCode}
+let makeCode=()=>{},resetCode=()=>{};
 const aErr=t=>{$('aErr').textContent=t||''};
 const ALLOWED=['gmail.com','googlemail.com','yahoo.com','ymail.com','outlook.com','hotmail.com','live.com','msn.com'];
 const domOk=em=>ALLOWED.includes(String(em||'').trim().toLowerCase().split('@').pop());
@@ -249,7 +284,7 @@ function setMode(m){mode=m;$('aTitle').textContent=m==='in'?'Sign in':'Create ac
   FA.onAuthStateChanged(auth,enter);
   function enter(u){
     if(unsub){unsub();unsub=null}
-    closeAll();plans=[];db=null;
+    closeAll();plans=[];db=null;wTok=null;wLast='';syncW=()=>{};
     if(u&&!domOk(u.email)){FA.signOut(auth);setTimeout(()=>aErr(NOT_ALLOWED),0);return}
     const verify=!!u&&!u.emailVerified;
     $('aForm').classList.toggle('hide',verify);$('vBox').classList.toggle('hide',!verify);
@@ -257,10 +292,22 @@ function setMode(m){mode=m;$('aTitle').textContent=m==='in'?'Sign in':'Create ac
     $('auth').classList.add('hide');
     $('who').innerHTML=`<span>${esc(u.email||u.displayName||'Signed in')}</span><button id="out">Sign out</button>`;
     $('out').onclick=()=>FA.signOut(auth);
+    $('who').insertAdjacentHTML('afterbegin','<button id="wOpen">Android widget</button>');
+    $('wOpen').onclick=()=>{$('wErr').textContent='';drawWidget();$('wOv').classList.add('on')};
+    wTok=null;wLast='';wMeta=FS.doc(fs,'users',u.uid,'meta','widget');
+    syncW=async()=>{if(!wTok)return;const j=widgetJson();if(j===wLast)return;wLast=j;
+      try{await FS.setDoc(FS.doc(fs,'widgets',wTok),{uid:u.uid,json:j,updated:new Date().toISOString()})}catch(e){wLast='';console.warn('widget sync',e)}};
+    makeCode=async()=>{$('wErr').textContent='';const t=newCode();
+      try{await FS.setDoc(FS.doc(fs,'widgets',t),{uid:u.uid,json:widgetJson(),updated:new Date().toISOString()});await FS.setDoc(wMeta,{token:t});wTok=t;wLast='';syncW();drawWidget()}
+      catch(e){$('wErr').textContent='Couldn’t create a code. Ask the site owner to update the database rules.'}};
+    resetCode=async()=>{const old=wTok;$('wErr').textContent='';
+      try{if(old)await FS.deleteDoc(FS.doc(fs,'widgets',old));await FS.deleteDoc(wMeta);wTok=null;wLast='';drawWidget();$('wErr').textContent='Widget turned off. The old code no longer works.'}
+      catch(e){$('wErr').textContent='Couldn’t turn it off. Try again.'}};
+    FS.getDoc(wMeta).then(d=>{const t=d.exists()&&d.data().token;if(t){wTok=String(t);syncW()}drawWidget()}).catch(()=>{});
     const col=FS.collection(fs,'users',u.uid,'plans');
     db={set:p=>FS.setDoc(FS.doc(col,p.id),p),del:id=>FS.deleteDoc(FS.doc(col,id))};
     $('note').textContent='Loading…';
-    unsub=FS.onSnapshot(col,s=>{$('note').textContent='';plans=s.docs.map(d=>clean({...d.data(),id:d.id}));render()},
+    unsub=FS.onSnapshot(col,s=>{$('note').textContent='';plans=s.docs.map(d=>clean({...d.data(),id:d.id}));render();syncW()},
       ()=>{$('note').textContent='Couldn’t load your payments. Try reloading.'});
   }
 })();
