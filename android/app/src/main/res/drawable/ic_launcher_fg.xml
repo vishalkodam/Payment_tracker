@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- calendar card with a check -->
+    <path android:fillColor="#FFF6F3" android:pathData="M34,38h40a4,4 0,0 1,4 4v28a4,4 0,0 1,-4 4h-40a4,4 0,0 1,-4 -4v-28a4,4 0,0 1,4 -4z" />
+    <path android:fillColor="#990F3D" android:pathData="M30,42a4,4 0,0 1,4 -4h40a4,4 0,0 1,4 4v6h-48z" />
+    <path android:strokeColor="#0D7680" android:strokeWidth="5" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M44,61l7,6l13,-13" />
+</vector>
