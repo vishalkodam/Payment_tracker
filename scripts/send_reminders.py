@@ -105,7 +105,8 @@ def main():
     try:
         for uid, items in due.items():
             try:
-                email = auth.get_user(uid).email
+                user = auth.get_user(uid)
+                email = user.email if user.email_verified else None
             except Exception as e:
                 print(f"no user {uid}: {e}")
                 continue
