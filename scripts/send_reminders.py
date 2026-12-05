@@ -96,11 +96,19 @@ def main():
         print(f"{today}: nothing to remind.")
         return
 
-    sender, pw = os.environ.get("GMAIL_USER"), os.environ.get("GMAIL_APP_PASSWORD")
+    sender = "".join((os.environ.get("GMAIL_USER") or "").split())
+    pw = "".join((os.environ.get("GMAIL_APP_PASSWORD") or "").split())  # drops spaces, NBSPs, newlines
     smtp = None
     if not dry:
-        smtp = smtplib.SMTP_SSL("smtp.gmail.com", 465)
-        smtp.login(sender, pw)
+        print(f"sender looks like an email: {'@' in sender}; app password length: {len(pw)} (should be 16)")
+        try:
+            smtp = smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30)
+            smtp.login(sender, pw)
+        except (smtplib.SMTPException, OSError) as e:
+            print(f"port 465 login failed ({e!r}); trying 587 with STARTTLS")
+            smtp = smtplib.SMTP("smtp.gmail.com", 587, timeout=30)
+            smtp.starttls()
+            smtp.login(sender, pw)
     try:
         for uid, items in due.items():
             try:
